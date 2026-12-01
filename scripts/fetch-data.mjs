@@ -5,6 +5,7 @@ import { btcEquivalent, monthlyFlowPoints, partialVolumeProjection, sumMonthlyFl
 import { pairCorrelation } from "../lib/activity-insights.mjs";
 import { buildCompositionData } from "./composition-data.mjs";
 import { fetchJsonWithRetry as fetchJson, fetchOptionalJson } from "../lib/fetch-json.mjs";
+import { retainCoinbaseVolume } from "../lib/coinbase-volume.mjs";
 
 const ROOT = process.cwd();
 const RAW_DIR = path.join(ROOT, "data", "raw");
@@ -262,9 +263,11 @@ const refreshLock = await acquireRefreshLock();
 
 try {
 
+const previousSnapshot = await readJsonIfExists(path.join(PUBLIC_DIR, "activity-data.json"));
 const fetched = Object.fromEntries(
   await Promise.all(
     Object.entries(SOURCE_DEFS).map(async ([key, source]) => {
+      if (key === "coinbaseVolume") return [key, await fetchOptionalJson(source.api)];
       const payload = await fetchJson(source.api);
       await writeAtomic(path.join(RAW_DIR, `${key}.json`), `${JSON.stringify(payload, null, 2)}\n`);
       return [key, payload];
@@ -296,12 +299,35 @@ const binanceVolume = filterFrom(monthlyFlowPoints(points(binancePerpSeries["Bin
 const bybitVolume = filterFrom(monthlyFlowPoints(points(cexVolumeSeries.ByBit)));
 const krakenVolume = filterFrom(monthlyFlowPoints(points(cexVolumeSeries.Kraken)));
 const cexVolume = sumMonthlyFlows([binanceVolume, bybitVolume, krakenVolume], { requireAll: true });
-const coinbasePerpEntries = Object.entries(chartSeries(fetched.coinbaseVolume)).filter(([symbol]) => symbol.endsWith("-PERP"));
-if (!coinbasePerpEntries.length) throw new Error("No Coinbase PERP series found");
-const coinbaseDaily = sumAligned(coinbasePerpEntries.map(([, series]) => points(series))).filter((row) => row.date < today);
-const lastCoinbaseActivity = coinbaseDaily.findLast((row) => row.value > 0)?.date;
-const coinbaseVolume = monthlyVolume(coinbaseDaily.filter((row) => row.date <= lastCoinbaseActivity));
-const coinbaseVolumeNote = coinbaseVolumeDiagnostics(coinbaseDaily);
+let coinbaseVolumeSeries;
+let coinbaseVolumeNote = null;
+let retainedCoinbaseVolume = null;
+try {
+  if (fetched.coinbaseVolume.error) throw new Error(fetched.coinbaseVolume.error);
+  const payload = fetched.coinbaseVolume.data;
+  const perps = Object.entries(chartSeries(payload)).filter(([symbol]) => symbol.endsWith("-PERP"));
+  if (!perps.length || perps.some(([, item]) => !Array.isArray(item.Data)
+    || item.Data.some((row) => !Number.isFinite(row.Timestamp) || !Number.isFinite(row.Result) || row.Result < 0))) {
+    throw new Error("Coinbase volume response has no valid PERP history");
+  }
+  const daily = sumAligned(perps.map(([, series]) => points(series))).filter((row) => row.date < today);
+  const lastActivity = daily.findLast((row) => row.value > 0)?.date;
+  if (!lastActivity) throw new Error("Coinbase volume response has no positive perpetual activity");
+  coinbaseVolumeNote = coinbaseVolumeDiagnostics(daily);
+  coinbaseVolumeSeries = {
+    id: "cex-coinbase-volume", category: "cex", venue: "Coinbase International", metric: "volume", quality: "derived", sourceKey: "coinbaseVolume",
+    definition: `Monthly sum of daily USD notional across ${perps.length} reported -PERP contracts; all non-PERP symbols excluded. Source: The Block. History begins 21 Jun 2023 (incomplete month), not inception. No Coinbase spot, US futures or Deribit. Missing contract rows contribute zero to this covered-universe sum.`,
+    points: monthlyVolume(daily.filter((row) => row.date <= lastActivity)),
+  };
+  // Store the successful payload in the same shape as the required chart feeds.
+  fetched.coinbaseVolume = payload;
+} catch (error) {
+  retainedCoinbaseVolume = retainCoinbaseVolume(previousSnapshot, error.message, generatedAt);
+  coinbaseVolumeSeries = retainedCoinbaseVolume.series;
+}
+if (!retainedCoinbaseVolume) {
+  await writeAtomic(path.join(RAW_DIR, "coinbaseVolume.json"), `${JSON.stringify(fetched.coinbaseVolume, null, 2)}\n`);
+}
 const coinbasePerps = coinbaseInstruments.filter((instrument) => instrument.type === "PERP");
 const coinbaseOiValue = coinbasePerps.reduce((sum, instrument) => {
   const quantity = Number(instrument.open_interest);
@@ -315,7 +341,6 @@ const coinbaseOiSnapshotAccepted = coinbaseOiValue > 0 && coinbasePerps.some((in
   Number(instrument.open_interest) > 0 && Number(instrument.quote?.mark_price) > 0
 ));
 const existingCoinbaseHistory = await readJsonIfExists(COINBASE_OI_HISTORY);
-const previousSnapshot = await readJsonIfExists(path.join(PUBLIC_DIR, "activity-data.json"));
 const seededSnapshots = Array.isArray(existingCoinbaseHistory?.snapshots)
   ? existingCoinbaseHistory.snapshots
   : (previousSnapshot?.series?.find((item) => item.id === "cex-coinbase-oi")?.points ?? []).map((point) => ({
@@ -423,6 +448,7 @@ const kalshiActiveMarkets = toMonthStart(
 );
 
 const sourceCatalog = Object.entries(SOURCE_DEFS).map(([key, source]) => {
+  if (key === "coinbaseVolume" && retainedCoinbaseVolume) return retainedCoinbaseVolume.source;
   const chart = fetched[key].data.chart;
   return {
     key,
@@ -537,11 +563,7 @@ const series = [
     definition: "Monthly Kraken total-futures USD volume from The Block; not verified perpetual-only. No spot volume included.",
     points: krakenVolume,
   },
-  {
-    id: "cex-coinbase-volume", category: "cex", venue: "Coinbase International", metric: "volume", quality: "derived", sourceKey: "coinbaseVolume",
-    definition: `Monthly sum of daily USD notional across ${coinbasePerpEntries.length} reported -PERP contracts; all non-PERP symbols excluded. Source: The Block. History begins 21 Jun 2023 (incomplete month), not inception. No Coinbase spot, US futures or Deribit. Missing contract rows contribute zero to this covered-universe sum.`,
-    points: coinbaseVolume,
-  },
+  coinbaseVolumeSeries,
   {
     id: "cex-kraken-oi", category: "cex", venue: "Kraken", metric: "oi", quality: "proxy", sourceKey: "bitcoinOi+ethereumOi",
     definition: "Month-end Kraken BTC + ETH futures OI; major-asset futures proxy, not all-pair perpetual OI.",
@@ -687,22 +709,25 @@ const series = [
   },
 ];
 
-const finalizedSeries = series.map((item) => ({
-  ...item,
-  coverageStart: item.points.find((row) => row.value > 0)?.date ?? item.points[0]?.date ?? null,
-  coverageEnd: item.points.at(-1)?.date ?? null,
-  points: item.points.map((point) => {
-    const converted = {
-      ...point,
-      isComplete: monthKey(point.date) <= completeThrough && point.isComplete !== false,
-      ...btcEquivalent(point, item.metric, btcDailyPrices),
-    };
-    return {
-      ...converted,
-      ...partialVolumeProjection(converted, { metric: item.metric, generatedAt, completeThrough }),
-    };
-  }),
-}));
+const finalizedSeries = series.map((item) => {
+  if (item.id === "cex-coinbase-volume" && retainedCoinbaseVolume) return retainedCoinbaseVolume.series;
+  return {
+    ...item,
+    coverageStart: item.points.find((row) => row.value > 0)?.date ?? item.points[0]?.date ?? null,
+    coverageEnd: item.points.at(-1)?.date ?? null,
+    points: item.points.map((point) => {
+      const converted = {
+        ...point,
+        isComplete: monthKey(point.date) <= completeThrough && point.isComplete !== false,
+        ...btcEquivalent(point, item.metric, btcDailyPrices),
+      };
+      return {
+        ...converted,
+        ...partialVolumeProjection(converted, { metric: item.metric, generatedAt, completeThrough }),
+      };
+    }),
+  };
+});
 
 const priorPartialHistory = await readJsonIfExists(PARTIAL_VOLUME_HISTORY);
 const currentPartialSnapshot = {
@@ -794,7 +819,7 @@ const output = {
         retrievedAt: latestCoinbaseOiSnapshot.retrievedAt,
         failure: coinbaseOiSnapshotAccepted ? null : coinbaseRequestFailure ?? "no priced open perpetual contract was returned",
       },
-      "cex-coinbase-volume": { checkedAt: generatedAt, retrievedAt: generatedAt, failure: null, note: coinbaseVolumeNote },
+      "cex-coinbase-volume": retainedCoinbaseVolume?.status ?? { checkedAt: generatedAt, retrievedAt: generatedAt, failure: null, note: coinbaseVolumeNote },
     },
     currentMonthPartial: finalizedSeries.some((item) => item.points.some((point) => monthKey(point.date) > completeThrough)),
     currency: "USD",
@@ -809,6 +834,7 @@ const output = {
       `CEX category totals use a fixed Binance + Bybit + Kraken universe. Coinbase International stays separate: volume starts 21 June 2023 and OI snapshot collection starts ${coinbaseOiCollectionStartedAt}.`,
       "Coinbase International OI is USDC notional treated as USD at 1:1. Its collected observations must not be read as a verified pre-collection or exact month-end history.",
       ...(coinbaseOiFallbackNote ? [coinbaseOiFallbackNote] : []),
+      ...(retainedCoinbaseVolume ? [`Coinbase International volume fetch failed: ${retainedCoinbaseVolume.status.failure}. Retained the last published history, retrieved ${retainedCoinbaseVolume.status.retrievedAt}.`] : []),
       "BTC display is an approximate equivalent-value conversion using Coinbase BTC/USD daily closes, not actual BTC contract quantities. Correlations remain in USD to avoid shared-denominator effects.",
       "Perp DEX OI history covers Hyperliquid only; no free global historical series was verified.",
       "Prediction-market aggregates before July 2024 cover Polymarket only; Kalshi starts July 2024 and Polymarket US starts October 2025.",

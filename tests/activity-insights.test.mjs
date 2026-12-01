@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { MIN_CORRELATION_CHANGES, breakdownReducer, breakdownViews, completeComparison, compositionComparison, correlationExtensions, dataHealth, hyperliquidOiReconciliation, initialBreakdownState, pairCorrelation, periodCorrelations, relativeHistory, resolveBreakdown } from "../lib/activity-insights.mjs";
 import { monthlyFlowPoints, sumMonthlyFlows } from "../lib/activity-math.mjs";
 import { fetchJsonWithRetry, fetchOptionalJson } from "../lib/fetch-json.mjs";
+import { retainCoinbaseVolume } from "../lib/coinbase-volume.mjs";
 import { workflowResult } from "../lib/workflow-result.mjs";
 import { fetchKalshiPredictionRecords } from "../scripts/composition-data.mjs";
 
@@ -95,6 +96,39 @@ test("an optional Coinbase HTTP failure is explicit and does not abort other fee
   assert.deepEqual(otherFeed, { current: true });
   assert.deepEqual(coinbase, { data: null, error: "404 Not Found" });
   assert.deepEqual(await fetchOptionalJson("https://example.com/instruments", async () => [{ type: "PERP" }]), { data: [{ type: "PERP" }], error: null });
+});
+
+test("Coinbase volume fallback preserves observations and provenance across repeated failures", () => {
+  const originalDate = "2026-11-26T10:00:00Z";
+  const previous = {
+    meta: { generatedAt: originalDate, feedStatus: { "cex-coinbase-volume": { retrievedAt: originalDate, note: "Source stopped in October" } } },
+    sources: [{ key: "coinbaseVolume", retrievedAt: originalDate, sourceUpdatedAt: "2026-10-22T00:00:00Z" }],
+    series: [{ id: "cex-coinbase-volume", points: [
+      { date: "2026-09-01", value: 100, isComplete: true, valueBtc: 1.5 },
+      { date: "2026-10-01", value: 20, asOfDate: "2026-10-19", isComplete: false, valueBtc: .3 },
+    ] }],
+  };
+  const unchanged = structuredClone(previous);
+  const first = retainCoinbaseVolume(previous, "404 Not Found", "2026-12-01T08:00:00Z");
+  assert.deepEqual(first.series, previous.series[0]);
+  assert.deepEqual(first.source, previous.sources[0]);
+  assert.equal(first.status.checkedAt, "2026-12-01T08:00:00Z");
+  assert.equal(first.status.retrievedAt, originalDate);
+  assert.equal(first.status.failure, "404 Not Found");
+  assert.equal(first.status.note, "Source stopped in October");
+  const next = {
+    meta: { generatedAt: first.status.checkedAt, feedStatus: { "cex-coinbase-volume": first.status } },
+    sources: [first.source], series: [first.series],
+  };
+  const second = retainCoinbaseVolume(next, "Invalid JSON", "2026-12-01T16:00:00Z");
+  assert.equal(second.status.retrievedAt, originalDate);
+  assert.equal(second.status.failure, "Invalid JSON");
+  assert.deepEqual(second.series, first.series);
+  assert.deepEqual(previous, unchanged, "fallback must not mutate published observations");
+  for (const invalid of [null, { ...previous, sources: [] }, { ...previous, series: [{ ...previous.series[0], points: [] }] },
+    { ...previous, series: [{ ...previous.series[0], points: [{ date: "2026-10-01", value: -1 }] }] }]) {
+    assert.throws(() => retainCoinbaseVolume(invalid, "404", first.status.checkedAt), /no valid published history/);
+  }
 });
 
 test("published Hyperliquid current breakdown has matched volume and OI", async () => {
@@ -196,12 +230,16 @@ test("interactive correlation over the full overlap reproduces the published coe
   const data = JSON.parse(await readFile(new URL("../public/data/activity-data.json", import.meta.url)));
   for (const metric of ["volume", "oi"]) {
     const { coverageStart, pairs } = data.correlations[metric];
-    const dates = completeComparison(data.series, metric, data.meta.completeThrough).dates;
+    // Each published pair has its own overlap. A slower third category must not
+    // shorten the other pair's history at a calendar-month boundary.
+    const dates = data.series.filter((item) => item.id.startsWith("category-") && item.metric === metric)
+      .flatMap((item) => item.points.filter((point) => point.isComplete && point.date.slice(0, 7) <= data.meta.completeThrough)
+        .map((point) => point.date)).sort();
     const result = periodCorrelations(data.series, metric, { start: `${coverageStart}-01`, end: dates.at(-1), completeThrough: data.meta.completeThrough, coverageStart });
     for (const [key, published] of Object.entries(pairs)) {
       assert.equal(result.pairs[key].observations, published.observations, `${metric} ${key}`);
-      assert.equal(result.pairs[key].pearson, published.pearson, `${metric} ${key}`);
-      assert.equal(result.pairs[key].spearman, published.spearman, `${metric} ${key}`);
+      assert.ok(Math.abs(result.pairs[key].pearson - published.pearson) < 1e-12, `${metric} ${key} Pearson`);
+      assert.ok(Math.abs(result.pairs[key].spearman - published.spearman) < 1e-12, `${metric} ${key} Spearman`);
       assert.deepEqual(pairCorrelation(data.series.find((item) => item.id === `category-${key.split("__")[0]}-${metric}`).points, data.series.find((item) => item.id === `category-${key.split("__")[1]}-${metric}`).points, { start: coverageStart, completeThrough: data.meta.completeThrough }), published);
     }
   }

@@ -12962,6 +12962,60 @@
           "projectionUnavailableReason": null
         }
       }
+    },
+    {
+      "retrievedAt": "2026-12-01T19:29:31.407Z",
+      "month": "2026-12",
+      "series": {
+        "category-dex-volume": {
+          "value": 5516756751,
+          "asOfDate": null,
+          "projectionValue": null,
+          "projectionCoveredDays": null,
+          "projectionCoverageBasis": null,
+          "projectionUnavailableReason": "no-completed-day-in-current-month"
+        },
+        "dex-aster-volume": {
+          "value": 1917343684,
+          "asOfDate": null,
+          "projectionValue": null,
+          "projectionCoveredDays": null,
+          "projectionCoverageBasis": null,
+          "projectionUnavailableReason": "no-completed-day-in-current-month"
+        },
+        "dex-dydx-volume": {
+          "value": 22504170,
+          "asOfDate": null,
+          "projectionValue": null,
+          "projectionCoveredDays": null,
+          "projectionCoverageBasis": null,
+          "projectionUnavailableReason": "no-completed-day-in-current-month"
+        },
+        "dex-jupiter-volume": {
+          "value": 176185537,
+          "asOfDate": null,
+          "projectionValue": null,
+          "projectionCoveredDays": null,
+          "projectionCoverageBasis": null,
+          "projectionUnavailableReason": "no-completed-day-in-current-month"
+        },
+        "dex-synfutures-volume": {
+          "value": 101230913,
+          "asOfDate": null,
+          "projectionValue": null,
+          "projectionCoveredDays": null,
+          "projectionCoverageBasis": null,
+          "projectionUnavailableReason": "no-completed-day-in-current-month"
+        },
+        "dex-variational-volume": {
+          "value": 3287341196,
+          "asOfDate": null,
+          "projectionValue": null,
+          "projectionCoveredDays": null,
+          "projectionCoverageBasis": null,
+          "projectionUnavailableReason": "no-completed-day-in-current-month"
+        }
+      }
     }
   ]
 }

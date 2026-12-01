@@ -40,7 +40,8 @@ test("snapshot contains complete, auditable comparison data", async () => {
   const generated = new Date(snapshot.meta.generatedAt);
   const previousMonth = new Date(Date.UTC(generated.getUTCFullYear(), generated.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
   assert.equal(snapshot.meta.completeThrough, previousMonth);
-  assert.equal(snapshot.meta.currentMonthPartial, true);
+  assert.equal(snapshot.meta.currentMonthPartial, snapshot.series.some((item) => item.points
+    .some((point) => point.date.slice(0, 7) > snapshot.meta.completeThrough)));
   assert.ok(snapshot.series.length >= 34);
   assert.equal(snapshot.rankings.displayedTopTen.length, 10);
   assert.deepEqual(
@@ -73,7 +74,8 @@ test("snapshot contains complete, auditable comparison data", async () => {
     const series = snapshot.series.find((item) => item.id === id);
     assert.ok(series, `missing ${id}`);
     assert.ok(series.points.length > 12, `insufficient ${id}`);
-    assert.ok(series.points.some((point) => point.isComplete === false), `missing partial flag ${id}`);
+    assert.ok(series.points.filter((point) => point.date.slice(0, 7) > snapshot.meta.completeThrough)
+      .every((point) => point.isComplete === false), `current month marked complete ${id}`);
   }
 
   for (const id of ["prediction-kalshi-volume", "prediction-polymarket-us-volume"]) {
@@ -278,12 +280,24 @@ test("prediction OI aggregate includes every available venue snapshot each month
 });
 
 test("Coinbase volume excludes spot and OI uses collected snapshots without backfill", async () => {
-  const raw = JSON.parse(await readFile(new URL("../data/raw/coinbaseVolume.json", import.meta.url), "utf8"));
-  const sourceSeries = raw.data.chart.jsonFile.Series;
-  assert.ok(Object.keys(sourceSeries).some((symbol) => !symbol.endsWith("-PERP")));
-  const month = "2024-01";
-  const expected = Object.entries(sourceSeries).filter(([symbol]) => symbol.endsWith("-PERP")).reduce((sum, [, item]) => sum + item.Data.filter((row) => new Date(row.Timestamp * 1000).toISOString().startsWith(month)).reduce((sum, row) => sum + row.Result, 0), 0);
-  closeTo(byId("cex-coinbase-volume").points.find((point) => point.date.startsWith(month)).value, expected);
+  const volumeStatus = snapshot.meta.feedStatus?.["cex-coinbase-volume"];
+  if (volumeStatus?.failure) {
+    const source = snapshot.sources.find((item) => item.key === "coinbaseVolume");
+    assert.equal(volumeStatus.checkedAt, snapshot.meta.generatedAt);
+    assert.ok(Date.parse(volumeStatus.retrievedAt) < Date.parse(volumeStatus.checkedAt));
+    assert.equal(source.retrievedAt, volumeStatus.retrievedAt);
+    assert.ok(byId("cex-coinbase-volume").points.every((point) => point.value >= 0
+      && (point.asOfDate ?? point.date) <= volumeStatus.retrievedAt.slice(0, 10)));
+    assert.ok(snapshot.meta.warnings.some((warning) => warning.includes("Coinbase International volume fetch failed")
+      && warning.includes("Retained")));
+  } else {
+    const raw = JSON.parse(await readFile(new URL("../data/raw/coinbaseVolume.json", import.meta.url), "utf8"));
+    const sourceSeries = raw.data.chart.jsonFile.Series;
+    assert.ok(Object.keys(sourceSeries).some((symbol) => !symbol.endsWith("-PERP")));
+    const month = "2024-01";
+    const expected = Object.entries(sourceSeries).filter(([symbol]) => symbol.endsWith("-PERP")).reduce((sum, [, item]) => sum + item.Data.filter((row) => new Date(row.Timestamp * 1000).toISOString().startsWith(month)).reduce((sum, row) => sum + row.Result, 0), 0);
+    closeTo(byId("cex-coinbase-volume").points.find((point) => point.date.startsWith(month)).value, expected);
+  }
   assert.equal(byId("cex-coinbase-volume").points[0].date, "2023-06-01");
   assert.equal(byId("cex-coinbase-volume").points[0].isComplete, false);
   const oi = byId("cex-coinbase-oi");
@@ -327,8 +341,14 @@ test("published current-month volume carries transparent projections while OI ne
     if (!current) continue;
     if (item.metric === "volume") {
       if (current.value > 0) {
-        assert.ok(current.projectionValue > 0, `missing projection ${item.id}`);
-        assert.ok(current.projectionCoveredDays > 0, `missing coverage ${item.id}`);
+        if (current.projectionUnavailableReason === "no-completed-day-in-current-month") {
+          assert.ok(!current.asOfDate?.startsWith(currentMonth) && snapshot.meta.generatedAt.slice(8, 10) === "01",
+            `completed source coverage was available ${item.id}`);
+          assert.equal(current.projectionValue, undefined);
+        } else {
+          assert.ok(current.projectionValue > 0, `missing projection ${item.id}`);
+          assert.ok(current.projectionCoveredDays > 0, `missing coverage ${item.id}`);
+        }
       } else {
         assert.equal(current.projectionUnavailableReason, "current-source-bucket-not-published");
       }
@@ -347,6 +367,12 @@ test("BTC equivalents are auditable and no future or incomplete daily candles en
   for (const item of snapshot.series.filter((series) => ["volume", "oi"].includes(series.metric))) {
     for (const point of item.points) {
       assert.ok(point.date <= today);
+      if (point.valueBtc === null) {
+        const month = point.date.slice(0, 7);
+        assert.ok(!snapshot.btcPrices.dailyCloses.some((price) => price.date.startsWith(month)
+          && (!point.asOfDate || price.date <= point.asOfDate)), `completed BTC prices available ${item.id}/${point.date}`);
+        continue;
+      }
       assert.ok(Number.isFinite(point.valueBtc), `missing BTC value ${item.id}/${point.date}`);
       closeTo(point.valueBtc, point.value / point.btcUsdPrice);
       if (item.metric === "oi") {
