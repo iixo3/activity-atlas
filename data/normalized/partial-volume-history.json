@@ -18028,6 +18028,164 @@
           "projectionUnavailableReason": null
         }
       }
+    },
+    {
+      "retrievedAt": "2026-12-21T09:39:50.086Z",
+      "month": "2026-12",
+      "series": {
+        "category-cex-volume": {
+          "value": 1541908595820.1165,
+          "asOfDate": null,
+          "projectionValue": 2389958323521.1807,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "assumed-through-prior-utc-day",
+          "projectionUnavailableReason": null
+        },
+        "category-dex-volume": {
+          "value": 395425407614.11694,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 612909381801.8812,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "category-prediction-volume": {
+          "value": 86556736725.54707,
+          "asOfDate": "2026-12-18",
+          "projectionValue": 149069935471.7755,
+          "projectionCoveredDays": 18,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "cex-binance-volume": {
+          "value": 1302348972126.019,
+          "asOfDate": null,
+          "projectionValue": 2018640906795.3296,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "assumed-through-prior-utc-day",
+          "projectionUnavailableReason": null
+        },
+        "cex-bybit-volume": {
+          "value": 217802254478.24396,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 337593494441.27814,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "cex-kraken-volume": {
+          "value": 21757369215.853592,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 33723922284.573067,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "dex-aster-volume": {
+          "value": 39052021198,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 60530632856.9,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "dex-dydx-volume": {
+          "value": 728014263,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 1128422107.65,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "dex-hyperliquid-volume": {
+          "value": 205960089934,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 319238139397.7,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "dex-jupiter-volume": {
+          "value": 4864576425,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 7540093458.75,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "dex-apex-volume": {
+          "value": 6495355111,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 10067800422.050001,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "dex-synfutures-volume": {
+          "value": 644413857,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 998841478.35,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "dex-lighter-volume": {
+          "value": 41639573659,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 64541339171.450005,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "dex-edgex-volume": {
+          "value": 0,
+          "asOfDate": "2026-12-20",
+          "projectionValue": null,
+          "projectionCoveredDays": null,
+          "projectionCoverageBasis": null,
+          "projectionUnavailableReason": "current-source-bucket-not-published"
+        },
+        "dex-variational-volume": {
+          "value": 45955651417,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 71231259696.35,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "dex-papertrade-volume": {
+          "value": 43063227850.11694,
+          "asOfDate": "2026-12-20",
+          "projectionValue": 66748003167.68127,
+          "projectionCoveredDays": 20,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "prediction-polymarket-volume": {
+          "value": 2662862472.655981,
+          "asOfDate": "2026-12-18",
+          "projectionValue": 4586040925.1297455,
+          "projectionCoveredDays": 18,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "prediction-polymarket-us-volume": {
+          "value": 9536010600.37,
+          "asOfDate": "2026-12-18",
+          "projectionValue": 16423129367.303892,
+          "projectionCoveredDays": 18,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        },
+        "prediction-kalshi-volume": {
+          "value": 74357863652.52109,
+          "asOfDate": "2026-12-18",
+          "projectionValue": 128060765179.34187,
+          "projectionCoveredDays": 18,
+          "projectionCoverageBasis": "observed-source-date",
+          "projectionUnavailableReason": null
+        }
+      }
     }
   ]
 }
